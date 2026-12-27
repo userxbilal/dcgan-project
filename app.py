@@ -12,12 +12,12 @@ D.load_state_dict(w["D"]); clf.load_state_dict(w["clf"])
 D.eval(); clf.eval()
 
 def prepare(img):
-    # black background, white digit (like MNIST)
     if img.resize((1,1)).getpixel((0,0)) > 127:
         img = ImageOps.invert(img)
+    low, high = img.getextrema()
+    if high - low < 30:          # blank image
+        return None
     img = ImageOps.autocontrast(img)
-
-    # find the digit, make it thick and put it in the center
     box = img.point(lambda p: 255 if p > 50 else 0).getbbox()
     if box is None:
         return None
@@ -32,25 +32,43 @@ st.title("DCGAN Digit Detector and Classifier")
 file = st.file_uploader("Upload a digit image", type=["png", "jpg", "jpeg"])
 
 if file:
-    img = Image.open(file).convert("L")
+    # Validation 1: file size
+    if file.size > 5 * 1024 * 1024:
+        st.error("File is too large. Maximum size is 5 MB.")
+        st.stop()
+
+    # Validation 2: broken or fake image file
+    try:
+        img = Image.open(file).convert("RGBA")
+        bg = Image.new("RGBA", img.size, "white")   # fix transparent images
+        img = Image.alpha_composite(bg, img).convert("L")
+    except Exception:
+        st.error("This is not a valid image.")
+        st.stop()
+
     st.image(img, width=200)
     digit = prepare(img)
 
+    # Validation 3: blank image
     if digit is None:
         st.warning("No digit found. Please upload a clearer image.")
-    else:
-        st.image(digit, width=100, caption="What the model sees")
-        tf = transforms.Compose([transforms.Resize((32,32)), transforms.ToTensor(),
-                                 transforms.Normalize((0.5,), (0.5,))])
-        x = tf(digit).unsqueeze(0)
-        with torch.no_grad():
-            probs = torch.softmax(clf(D[:3](x)), 1)[0]
-            score = torch.sigmoid(D(x)).item()
+        st.stop()
 
-        st.subheader("Image Classification")
-        st.write("Predicted digit:", probs.argmax().item())
-        st.write("Confidence:", f"{probs.max().item():.1%}")
-        st.bar_chart(probs.numpy())
+    st.image(digit, width=100, caption="What the model sees")
+    tf = transforms.Compose([transforms.Resize((32,32)), transforms.ToTensor(),
+                             transforms.Normalize((0.5,), (0.5,))])
+    x = tf(digit).unsqueeze(0)
+    with torch.no_grad():
+        probs = torch.softmax(clf(D[:3](x)), 1)[0]
+        score = torch.sigmoid(D(x)).item()
 
-        st.subheader("Real / Fake Detection")
-        st.write("Real score:", round(score, 3))
+    st.subheader("Image Classification")
+    st.write("Predicted digit:", probs.argmax().item())
+    st.write("Confidence:", f"{probs.max().item():.1%}")
+    # Validation 4: low confidence
+    if probs.max().item() < 0.6:
+        st.warning("The model is not sure. Please write the digit more clearly.")
+    st.bar_chart(probs.numpy())
+
+    st.subheader("Real / Fake Detection")
+    st.write("Real score:", round(score, 3))
