@@ -44,5 +44,13 @@ if file:
                                  transforms.Normalize((0.5,), (0.5,))])
         x = tf(digit).unsqueeze(0)
         with torch.no_grad():
-            st.write("Predicted digit:", clf(D[:3](x)).argmax(1).item())
-            st.write("Real score:", round(torch.sigmoid(D(x)).item(), 3))
+            probs = torch.softmax(clf(D[:3](x)), 1)[0]
+            score = torch.sigmoid(D(x)).item()
+
+        st.subheader("Image Classification")
+        st.write("Predicted digit:", probs.argmax().item())
+        st.write("Confidence:", f"{probs.max().item():.1%}")
+        st.bar_chart(probs.numpy())
+
+        st.subheader("Real / Fake Detection")
+        st.write("Real score:", round(score, 3))
